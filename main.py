@@ -10,6 +10,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker,
 from pwdlib import PasswordHash
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./around_brantford.db")
+if DATABASE_URL.startswith("postgres://"): DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
+elif DATABASE_URL.startswith("postgresql://"): DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
@@ -56,7 +58,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 def esc(value): return html.escape(str(value or ""), quote=True)
 def page(title, body, user=None):
-    who = f'<span class="welcome">Hi, {esc(user.name)}</span> <a href="/logout">Log out</a>' if user else '<a href="/login">Log in</a> <a class="nav-cta" href="/register">Join free</a>'
+    who = (f'<span class="welcome">Hi, {esc(user.name)}</span> ' + ('<a href="/admin">Admin</a> ' if user.role == "admin" else '') + '<a href="/logout">Log out</a>') if user else '<a href="/login">Log in</a> <a class="nav-cta" href="/register">Join free</a>'
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Stories, events, businesses and community life around Brantford, Ontario."><title>{esc(title)} · Around Brantford</title><link rel="stylesheet" href="/static/site.css"></head><body><header><a class="brand" href="/"><span class="brand-mark">AB</span><span>AROUND <b>BRANTFORD</b><small>POWERED BY LOCALLAUNCH</small></span></a><nav><a href="/stories">Stories</a><a href="/events">Events</a><a href="/directory">Directory</a><a href="/submit">Contribute</a><a href="/advertise">Advertise</a>{who}</nav></header><main>{body}</main><footer><div><b>AROUND BRANTFORD</b><p>Your community. Your stories. Your place to belong.</p></div><div><a href="/about">About</a><a href="/guidelines">Community guidelines</a><a href="mailto:locallaunch519@gmail.com">Contact</a></div><small>© 2026 Around Brantford · Powered by LocalLaunch</small></footer></body></html>""")
 
 def current_user(request, db):
