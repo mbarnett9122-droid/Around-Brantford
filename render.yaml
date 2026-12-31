@@ -1,17 +1,12 @@
 services:
   - type: web
     name: around-brantford
-    runtime: docker
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
     plan: free
-    healthCheckPath: /health
     envVars:
-      - key: DATABASE_URL
-        sync: false
-      - key: SESSION_SECRET
+      - key: SECRET_KEY
         generateValue: true
-      - key: COOKIE_SECURE
-        value: "1"
       - key: ADMIN_EMAIL
-        sync: false
-      - key: ADMIN_PASSWORD
-        sync: false
+        value: locallaunch519@gmail.com
