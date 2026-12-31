@@ -33,7 +33,8 @@ else:
         return con
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "change-this-before-launch")
+app.secret_key = os.environ["SECRET_KEY"]
+app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "locallaunch519@gmail.com").lower()
 
@@ -101,13 +102,15 @@ def register():
         else:
             try:
                 with db() as c:
-                    admin=int(email==ADMIN_EMAIL)
+                    admin_token=request.form.get("admin_token", "")
+                    has_admin=c.execute("SELECT COUNT(*) AS n FROM users WHERE admin=1").fetchone()["n"] > 0
+                    admin=int(email==ADMIN_EMAIL and not has_admin and admin_token and admin_token==os.environ.get("ADMIN_BOOTSTRAP_TOKEN", ""))
                     cur=c.execute("INSERT INTO users(name,email,password,admin) VALUES(?,?,?,?) RETURNING id",(name,email,generate_password_hash(pw),admin))
                     session["user"]={"id":cur.fetchone()["id"],"name":name,"admin":bool(admin)}
                 flash("Account created. Welcome!")
                 return redirect("/")
             except (sqlite3.IntegrityError, pg_errors.UniqueViolation if DATABASE_URL else sqlite3.IntegrityError): flash("That email is already registered. Please log in.")
-    return page("Create account",render_template_string(FORM,heading="Create your account",fields='<label>Your name</label><input name="name" required><label>Email</label><input name="email" type="email" required><label>Password (8 characters minimum)</label><input name="password" type="password" minlength="8" required>',button="Create account",action="/register")+ '<p style="text-align:center">Already a member? <a href="/login">Log in</a>.</p>')
+    return page("Create account",render_template_string(FORM,heading="Create your account",fields='<label>Your name</label><input name="name" required><label>Email</label><input name="email" type="email" required><label>Password (8 characters minimum)</label><input name="password" type="password" minlength="8" required><label>Administrator setup code (only for the site owner)</label><input name="admin_token" type="password" autocomplete="off">',button="Create account",action="/register")+ '<p style="text-align:center">Already a member? <a href="/login">Log in</a>.</p>')
 FORM='<form class="form" method="post"><input type="hidden" name="csrf_token" value="{{session.get(\'csrf_token\', \'\')}}"><h2>{{heading}}</h2>{{fields|safe}}<p><button class="btn">{{button}}</button></p></form>'
 @app.route("/login",methods=["GET","POST"])
 def login():
