@@ -5,25 +5,50 @@ from flask import Flask, request, redirect, url_for, session, flash, render_temp
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
 import sqlite3
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if DATABASE_URL:
+    import psycopg
+    from psycopg.rows import dict_row
+    from psycopg import errors as pg_errors
+
+    def db():
+        class PgConnection:
+            def __init__(self):
+                self.conn = psycopg.connect(DATABASE_URL, row_factory=dict_row)
+            def __enter__(self):
+                self.conn.__enter__()
+                return self
+            def __exit__(self, *args):
+                try:
+                    return self.conn.__exit__(*args)
+                finally:
+                    self.conn.close()
+            def execute(self, query, params=()):
+                return self.conn.execute(query.replace("?", "%s"), params)
+        return PgConnection()
+else:
+    def db():
+        con = sqlite3.connect(os.environ.get("DATABASE_PATH", "/tmp/around_brantford.db"))
+        con.row_factory = sqlite3.Row
+        return con
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-this-before-launch")
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
-DB = os.environ.get("DATABASE_PATH", "/tmp/around_brantford.db")
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "locallaunch519@gmail.com").lower()
-
-def db():
-    con = sqlite3.connect(DB)
-    con.row_factory = sqlite3.Row
-    return con
 
 def init():
     with db() as c:
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, admin INTEGER DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, user_id INTEGER, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, location TEXT DEFAULT '', event_date TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS businesses(id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, contact TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0);
-        """)
+        if DATABASE_URL:
+            c.execute("CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, admin INTEGER DEFAULT 0)")
+            c.execute("CREATE TABLE IF NOT EXISTS posts(id BIGSERIAL PRIMARY KEY, user_id BIGINT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, location TEXT DEFAULT '', event_date TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0)")
+            c.execute("CREATE TABLE IF NOT EXISTS businesses(id BIGSERIAL PRIMARY KEY, user_id BIGINT, name TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, contact TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0)")
+        else:
+            c.executescript("""
+            CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, admin INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, user_id INTEGER, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, location TEXT DEFAULT '', event_date TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS businesses(id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, contact TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0);
+            """)
 
 init()
 BASE = """
@@ -77,11 +102,11 @@ def register():
             try:
                 with db() as c:
                     admin=int(email==ADMIN_EMAIL)
-                    cur=c.execute("INSERT INTO users(name,email,password,admin) VALUES(?,?,?,?)",(name,email,generate_password_hash(pw),admin))
-                    session["user"]={"id":cur.lastrowid,"name":name,"admin":bool(admin)}
+                    cur=c.execute("INSERT INTO users(name,email,password,admin) VALUES(?,?,?,?) RETURNING id",(name,email,generate_password_hash(pw),admin))
+                    session["user"]={"id":cur.fetchone()["id"],"name":name,"admin":bool(admin)}
                 flash("Account created. Welcome!")
                 return redirect("/")
-            except sqlite3.IntegrityError: flash("That email is already registered. Please log in.")
+            except (sqlite3.IntegrityError, pg_errors.UniqueViolation if DATABASE_URL else sqlite3.IntegrityError): flash("That email is already registered. Please log in.")
     return page("Create account",render_template_string(FORM,heading="Create your account",fields='<label>Your name</label><input name="name" required><label>Email</label><input name="email" type="email" required><label>Password (8 characters minimum)</label><input name="password" type="password" minlength="8" required>',button="Create account",action="/register")+ '<p style="text-align:center">Already a member? <a href="/login">Log in</a>.</p>')
 FORM='<form class="form" method="post"><input type="hidden" name="csrf_token" value="{{session.get(\'csrf_token\', \'\')}}"><h2>{{heading}}</h2>{{fields|safe}}<p><button class="btn">{{button}}</button></p></form>'
 @app.route("/login",methods=["GET","POST"])
