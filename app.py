@@ -1,4 +1,5 @@
 import os
+import secrets
 from datetime import datetime
 from markupsafe import escape
 from flask import Flask, request, redirect, url_for, session, flash, render_template_string, abort
@@ -65,6 +66,10 @@ def page(title, content):
     return render_template_string(BASE,title=title,content=content,user=u.get("name") if u else None,admin=u.get("admin",False) if u else False)
 def current():
     return session.get("user")
+
+@app.before_request
+def ensure_csrf():
+    session.setdefault("csrf_token", secrets.token_urlsafe(32))
 
 @app.before_request
 def protect_posts():
