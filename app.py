@@ -123,19 +123,34 @@ def submit():
     return page("Submit",render_template_string(FORM,heading="Submit for community review",fields=fields,button="Send for review")+ '<p class="muted" style="text-align:center">Nothing is published automatically. A site moderator reviews every submission.</p>')
 @app.route("/stories")
 def stories():
-    with db() as c: rows=c.execute("SELECT * FROM posts WHERE approved=1 AND kind='story' ORDER BY id DESC").fetchall()
-    html='<section class="section"><h2>Community stories</h2><p class="muted">Stories from around Brantford.</p><div class="grid">'+''.join(f'<article class="card"><h3>{r["title"]}</h3><p class="post">{r["body"]}</p></article>' for r in rows)+'</div></section>'
+    with db() as c:
+        rows=c.execute("SELECT * FROM posts WHERE approved=1 AND kind='story' ORDER BY id DESC").fetchall()
+    html=render_template_string("""
+    <section class="section"><h2>Community stories</h2><p class="muted">Stories from around Brantford.</p><div class="grid">
+    {% for r in rows %}<article class="card"><h3>{{r.title}}</h3><p class="post">{{r.body}}</p></article>{% else %}<p>No stories have been published yet. <a href="/submit">Share one.</a></p>{% endfor %}
+    </div></section>""",rows=rows)
     return page("Stories",html)
+
 @app.route("/events")
 def events():
-    with db() as c: rows=c.execute("SELECT * FROM posts WHERE approved=1 AND kind='event' ORDER BY event_date,id").fetchall()
-    html='<section class="section"><h2>Local events</h2><p class="muted">Community-submitted events. Check with organisers before travelling.</p><div class="grid">'+''.join(f'<article class="card"><span class="tag">EVENT</span><h3>{r["title"]}</h3><b>{r["event_date"] or "Date not supplied"}</b><p>{r["location"]}</p><p class="post">{r["body"]}</p></article>' for r in rows)+'</div></section>'
+    with db() as c:
+        rows=c.execute("SELECT * FROM posts WHERE approved=1 AND kind='event' ORDER BY event_date,id").fetchall()
+    html=render_template_string("""
+    <section class="section"><h2>Local events</h2><p class="muted">Community-submitted events. Check with organisers before travelling.</p><div class="grid">
+    {% for r in rows %}<article class="card"><span class="tag">EVENT</span><h3>{{r.title}}</h3><b>{{r.event_date or "Date not supplied"}}</b><p>{{r.location}}</p><p class="post">{{r.body}}</p></article>{% else %}<p>No events have been published yet. <a href="/submit?kind=event">Add one for review.</a></p>{% endfor %}
+    </div></section>""",rows=rows)
     return page("Events",html)
+
 @app.route("/directory")
 def directory():
-    with db() as c: rows=c.execute("SELECT * FROM businesses WHERE approved=1 ORDER BY name").fetchall()
-    html='<section class="section"><h2>Business directory</h2><p class="muted">Discover local businesses and services.</p><div class="grid">'+''.join(f'<article class="card"><span class="tag">{r["category"]}</span><h3>{r["name"]}</h3><p>{r["description"]}</p><p>{r["contact"]}</p></article>' for r in rows)+'</div><p><a class="btn" href="/submit?kind=business">Suggest a business listing</a></p></section>'
+    with db() as c:
+        rows=c.execute("SELECT * FROM businesses WHERE approved=1 ORDER BY name").fetchall()
+    html=render_template_string("""
+    <section class="section"><h2>Business directory</h2><p class="muted">Discover local businesses and services.</p><div class="grid">
+    {% for r in rows %}<article class="card"><span class="tag">{{r.category}}</span><h3>{{r.name}}</h3><p>{{r.description}}</p>{% if r.contact %}<p>{{r.contact}}</p>{% endif %}</article>{% else %}<p>The directory is just getting started. <a href="/submit?kind=business">Suggest a business listing.</a></p>{% endfor %}
+    </div></section>""",rows=rows)
     return page("Directory",html)
+
 @app.route("/advertise")
 def advertise():
     html='<section class="section"><div class="eyebrow">Grow locally</div><h2>Put your business in the neighbourhood conversation.</h2><p class="muted">Around Brantford is being built as a community-first place to discover local stories, events and businesses. We are preparing advertising opportunities for local organisations.</p><div class="grid"><div class="card"><h3>Featured business</h3><p>Stand out in the business directory.</p></div><div class="card"><h3>Website placements</h3><p>Sponsored placements in relevant areas of the site.</p></div><div class="card"><h3>Community partnerships</h3><p>Support useful local information and events.</p></div></div><div class="ad"><b>Interested in being an early advertising partner?</b><p>Email <a href="mailto:locallaunch519@gmail.com">locallaunch519@gmail.com</a> to register your interest.</p><small>Availability and rates are not yet confirmed. All paid placements will be clearly labelled.</small></div></section>'
