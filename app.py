@@ -33,7 +33,7 @@ else:
         return con
 
 app = Flask(__name__)
-app.secret_key = os.environ["SECRET_KEY"]
+app.secret_key = os.environ.get("SECRET_KEY", "temporary-testing-only-change-before-public-launch")
 app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "locallaunch519@gmail.com").lower()
