@@ -1,12 +1,27 @@
 services:
   - type: web
-    name: around-brantford
+    name: Around-Brantford-1
     runtime: python
+    region: ohio
+    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn app:app
-    plan: free
     envVars:
       - key: SECRET_KEY
         generateValue: true
       - key: ADMIN_EMAIL
         value: locallaunch519@gmail.com
+      - key: ADMIN_BOOTSTRAP_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: around-brantford-test-db
+          property: connectionString
+
+databases:
+  - name: around-brantford-test-db
+    databaseName: around_brantford_test_db
+    user: around_brantford_test_db_user
+    plan: free
+    region: ohio
+    postgresMajorVersion: "18"
