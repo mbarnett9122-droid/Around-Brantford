@@ -1,5 +1,6 @@
 import os
 from datetime import datetime
+from markupsafe import escape
 from flask import Flask, request, redirect, url_for, session, flash, render_template_string, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -32,10 +33,20 @@ BASE = """
 </style></head><body><header><a class="brand" href="/">AROUND BRANTFORD<small>POWERED BY LOCALLAUNCH</small></a><nav><a href="/stories">Stories</a><a href="/events">Events</a><a href="/directory">Businesses</a><a href="/submit">Submit</a><a href="/advertise">Advertise</a>{% if user %}<a href="/account">{{ user }}</a>{% if admin %}<a href="/admin">Admin</a>{% endif %}<a href="/logout">Log out</a>{% else %}<a href="/login">Log in</a>{% endif %}</nav></header><main class="wrap">{% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{ content|safe }}</main><footer><div class="wrap"><b>Around Brantford</b> — Powered by LocalLaunch<br><span class="muted">A community space for the people, places and happenings around Brantford.</span><p><a href="/advertise">Promote your business</a> · <a href="mailto:locallaunch519@gmail.com">Contact</a></p><small>Community submissions are reviewed before publication. Sponsored placements will be clearly labelled.</small></div></footer></body></html>
 """
 def page(title, content):
+    import secrets
     u=session.get("user")
+    session.setdefault("csrf_token", secrets.token_urlsafe(32))
     return render_template_string(BASE,title=title,content=content,user=u.get("name") if u else None,admin=u.get("admin",False) if u else False)
 def current():
     return session.get("user")
+
+@app.before_request
+def protect_posts():
+    if request.method == "POST":
+        token = session.get("csrf_token")
+        supplied = request.form.get("csrf_token", "")
+        if not token or not supplied or token != supplied:
+            abort(400)
 def need_login():
     if not current():
         flash("Please log in to continue.")
@@ -72,7 +83,7 @@ def register():
                 return redirect("/")
             except sqlite3.IntegrityError: flash("That email is already registered. Please log in.")
     return page("Create account",render_template_string(FORM,heading="Create your account",fields='<label>Your name</label><input name="name" required><label>Email</label><input name="email" type="email" required><label>Password (8 characters minimum)</label><input name="password" type="password" minlength="8" required>',button="Create account",action="/register")+ '<p style="text-align:center">Already a member? <a href="/login">Log in</a>.</p>')
-FORM='<form class="form" method="post"><h2>{{heading}}</h2>{{fields|safe}}<p><button class="btn">{{button}}</button></p></form>'
+FORM='<form class="form" method="post"><input type="hidden" name="csrf_token" value="{{session.get(\'csrf_token\', \'\')}}"><h2>{{heading}}</h2>{{fields|safe}}<p><button class="btn">{{button}}</button></p></form>'
 @app.route("/login",methods=["GET","POST"])
 def login():
     if request.method=="POST":
@@ -135,8 +146,8 @@ def admin():
     with db() as c:
         posts=c.execute("SELECT * FROM posts WHERE approved=0 ORDER BY id").fetchall()
         businesses=c.execute("SELECT * FROM businesses WHERE approved=0 ORDER BY id").fetchall()
-    items=''.join(f'<article class="card"><span class="tag">{r["kind"].upper()}</span><h3>{r["title"]}</h3><p>{r["body"]}</p><form method="post" action="/moderate/post/{r["id"]}"><button class="btn">Approve</button> <button class="btn alt" name="reject" value="1">Reject</button></form></article>' for r in posts)
-    items+=''.join(f'<article class="card"><span class="tag">BUSINESS</span><h3>{r["name"]}</h3><p>{r["category"]} · {r["description"]}</p><form method="post" action="/moderate/business/{r["id"]}"><button class="btn">Approve</button> <button class="btn alt" name="reject" value="1">Reject</button></form></article>' for r in businesses)
+    items=''.join(render_template_string('<article class="card"><span class="tag">{{r.kind.upper()}}</span><h3>{{r.title}}</h3><p>{{r.body}}</p><form method="post" action="/moderate/post/{{r.id}}"><input type="hidden" name="csrf_token" value="{{token}}"><button class="btn">Approve</button> <button class="btn alt" name="reject" value="1">Reject</button></form></article>',r=r,token=session.get("csrf_token")) for r in posts)
+    items+=''.join(render_template_string('<article class="card"><span class="tag">BUSINESS</span><h3>{{r.name}}</h3><p>{{r.category}} · {{r.description}}</p><form method="post" action="/moderate/business/{{r.id}}"><input type="hidden" name="csrf_token" value="{{token}}"><button class="btn">Approve</button> <button class="btn alt" name="reject" value="1">Reject</button></form></article>',r=r,token=session.get("csrf_token")) for r in businesses)
     return page("Moderation",'<section class="section"><h2>Moderation queue</h2><p>Review submissions before they go public.</p><div class="grid">'+(items or '<p>No pending submissions.</p>')+'</div></section>')
 @app.route("/moderate/<kind>/<int:item_id>",methods=["POST"])
 def moderate(kind,item_id):
