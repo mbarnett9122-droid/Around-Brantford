@@ -45,11 +45,13 @@ def init():
             c.execute("CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, admin INTEGER DEFAULT 0)")
             c.execute("CREATE TABLE IF NOT EXISTS posts(id BIGSERIAL PRIMARY KEY, user_id BIGINT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, location TEXT DEFAULT '', event_date TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0)")
             c.execute("CREATE TABLE IF NOT EXISTS businesses(id BIGSERIAL PRIMARY KEY, user_id BIGINT, name TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, contact TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0)")
+            c.execute("CREATE TABLE IF NOT EXISTS advertiser_leads(id BIGSERIAL PRIMARY KEY, business TEXT NOT NULL, contact_name TEXT NOT NULL, email TEXT NOT NULL, message TEXT DEFAULT '', created TEXT NOT NULL)")
         else:
             c.executescript("""
             CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, admin INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, user_id INTEGER, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, location TEXT DEFAULT '', event_date TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS businesses(id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, contact TEXT DEFAULT '', created TEXT NOT NULL, approved INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS advertiser_leads(id INTEGER PRIMARY KEY, business TEXT NOT NULL, contact_name TEXT NOT NULL, email TEXT NOT NULL, message TEXT DEFAULT '', created TEXT NOT NULL);
             """)
 
 init()
@@ -184,19 +186,52 @@ def directory():
     </div></section>""",rows=rows)
     return page("Directory",html)
 
-@app.route("/advertise")
+@app.route("/advertise", methods=["GET", "POST"])
 def advertise():
-    html='<section class="section"><div class="eyebrow">Grow locally</div><h2>Put your business in the neighbourhood conversation.</h2><p class="muted">Around Brantford is being built as a community-first place to discover local stories, events and businesses. We are preparing advertising opportunities for local organisations.</p><div class="grid"><div class="card"><h3>Featured business</h3><p>Stand out in the business directory.</p></div><div class="card"><h3>Website placements</h3><p>Sponsored placements in relevant areas of the site.</p></div><div class="card"><h3>Community partnerships</h3><p>Support useful local information and events.</p></div></div><div class="ad"><b>Interested in being an early advertising partner?</b><p>Email <a href="mailto:locallaunch519@gmail.com">locallaunch519@gmail.com</a> to register your interest.</p><small>Availability and rates are not yet confirmed. All paid placements will be clearly labelled.</small></div></section>'
+    if request.method == "POST":
+        business = request.form.get("business", "").strip()
+        contact_name = request.form.get("contact_name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        message = request.form.get("message", "").strip()
+        if not business or not contact_name or "@" not in email:
+            flash("Please enter your business, name and a valid email address.")
+        else:
+            with db() as c:
+                c.execute("INSERT INTO advertiser_leads(business,contact_name,email,message,created) VALUES(?,?,?,?,?)",
+                          (business,contact_name,email,message,datetime.utcnow().isoformat()))
+            flash("Thanks! Your advertising enquiry has been received. We will follow up by email.")
+            return redirect("/advertise")
+    html=render_template_string("""
+    <section class="section"><div class="eyebrow">Support local. Reach local.</div><h2>Put your business in front of Brantford.</h2>
+    <p class="muted">We're welcoming a small first group of local business partners while Around Brantford grows its audience. This is an early-stage community platform, so we do not promise a specific number of views or customers.</p>
+    <div class="grid">
+      <article class="card"><span class="tag">FOUNDING PARTNER</span><h3>$39 / month</h3><p>One featured business listing in our local directory, a short business description and contact details, plus a link to your website or social page.</p></article>
+      <article class="card"><h3>Sponsored promotion</h3><p>Ask about a clearly labelled sponsored post or community promotion. We'll confirm availability and price before anything is published.</p></article>
+      <article class="card"><h3>Community listing</h3><p>Submit a basic business listing for editorial review at no charge. Paid placement is optional and never required.</p></article>
+    </div>
+    <p class="muted">Monthly founding rate is an introductory offer, subject to confirmation by email. No guaranteed reach or sales. Cancel future months by emailing us before the next billing date. Applicable taxes extra.</p>
+    <form class="form" method="post"><h2>Ask about advertising</h2>
+      <label>Business name</label><input name="business" required maxlength="120">
+      <label>Your name</label><input name="contact_name" required maxlength="100">
+      <label>Email</label><input name="email" type="email" required maxlength="254">
+      <label>What would you like to promote? (optional)</label><textarea name="message" maxlength="1500"></textarea>
+      <p><button class="btn">Send enquiry</button></p>
+    </form>
+    <p class="muted">Prefer email? <a href="mailto:locallaunch519@gmail.com">locallaunch519@gmail.com</a>. All paid placements will be clearly labelled.</p></section>
+    """)
     return page("Advertise",html)
+
 @app.route("/admin")
 def admin():
     if not current() or not current().get("admin"): abort(403)
     with db() as c:
         posts=c.execute("SELECT * FROM posts WHERE approved=0 ORDER BY id").fetchall()
         businesses=c.execute("SELECT * FROM businesses WHERE approved=0 ORDER BY id").fetchall()
+        leads=c.execute("SELECT * FROM advertiser_leads ORDER BY id DESC").fetchall()
     items=''.join(render_template_string('<article class="card"><span class="tag">{{r.kind.upper()}}</span><h3>{{r.title}}</h3><p>{{r.body}}</p><form method="post" action="/moderate/post/{{r.id}}"><input type="hidden" name="csrf_token" value="{{token}}"><button class="btn">Approve</button> <button class="btn alt" name="reject" value="1">Reject</button></form></article>',r=r,token=session.get("csrf_token")) for r in posts)
     items+=''.join(render_template_string('<article class="card"><span class="tag">BUSINESS</span><h3>{{r.name}}</h3><p>{{r.category}} · {{r.description}}</p><form method="post" action="/moderate/business/{{r.id}}"><input type="hidden" name="csrf_token" value="{{token}}"><button class="btn">Approve</button> <button class="btn alt" name="reject" value="1">Reject</button></form></article>',r=r,token=session.get("csrf_token")) for r in businesses)
-    return page("Moderation",'<section class="section"><h2>Moderation queue</h2><p>Review submissions before they go public.</p><div class="grid">'+(items or '<p>No pending submissions.</p>')+'</div></section>')
+    lead_html=''.join(render_template_string('<article class="card"><span class="tag">ADVERTISING ENQUIRY</span><h3>{{r.business}}</h3><p>{{r.contact_name}} · {{r.email}}</p><p>{{r.message}}</p><small>{{r.created}}</small></article>',r=r) for r in leads)
+    return page("Moderation",'<section class="section"><h2>Moderation queue</h2><p>Review submissions before they go public.</p><div class="grid">'+(items or '<p>No pending submissions.</p>')+'</div><h2 style="margin-top:36px">Advertising enquiries</h2><div class="grid">'+(lead_html or '<p>No advertising enquiries yet.</p>')+'</div></section>')
 @app.route("/moderate/<kind>/<int:item_id>",methods=["POST"])
 def moderate(kind,item_id):
     if not current() or not current().get("admin"): abort(403)
